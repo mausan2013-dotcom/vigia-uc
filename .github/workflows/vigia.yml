@@ -1,0 +1,41 @@
+name: vigia
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Endereço para teste (vazio = produção)'
+        required: false
+        default: ''
+permissions:
+  contents: write
+concurrency:
+  group: vigia
+jobs:
+  checar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Checar
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TESTE: ${{ inputs.url }}
+        run: |
+          if [ -n "$TESTE" ]; then
+            URL="$TESTE" DIR=estado/teste PREFIXO="[TESTE] " bash vigia.sh
+          else
+            bash vigia.sh
+          fi
+      - name: Guardar estado
+        if: always()
+        run: |
+          # batimento semanal: o GitHub desliga agendamentos de repositório sem atividade por 60 dias
+          date -u +%G-S%V > estado/vivo
+          git add -A estado
+          git diff --cached --quiet && exit 0
+          git -c user.name=vigia -c user.email=vigia@users.noreply.github.com commit -qm "estado"
+          git push -q
